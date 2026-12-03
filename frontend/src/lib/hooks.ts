@@ -46,6 +46,14 @@ export function usePrints(params: Record<string, string | number | boolean | und
   })
 }
 
+/** How many finished prints are hidden from the wall (test charts don't count). */
+export function useHiddenCount() {
+  return useQuery({
+    queryKey: ['prints', 'hidden-count'],
+    queryFn: () => api.get<{ total: number }>('/api/prints?limit=1&status=completed&hidden_only=true').then((r) => r.total),
+  })
+}
+
 export function useBrowse(source: string, extra: Record<string, string | undefined> = {}, enabled = true) {
   const qs = new URLSearchParams({ source })
   Object.entries(extra).forEach(([k, v]) => { if (v) qs.set(k, v) })

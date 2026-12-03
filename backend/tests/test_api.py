@@ -72,3 +72,25 @@ def test_password_protects_the_api(tmp_path, monkeypatch):
         assert c.post("/api/auth/login", json={"password": "wrong"}).status_code in (401, 403)
         assert c.post("/api/auth/login", json={"password": "correct horse"}).status_code == 200
         assert c.get("/api/presets").status_code == 200
+
+
+def test_hidden_prints_can_be_listed_and_put_back_on_the_wall(client):
+    store = client.app.state.pm.store
+    for i in range(3):
+        store.add_print({"id": f"wall{i}", "status": "completed", "source": "manual",
+                         "printer": "virtual://pro-310", "completed_at": f"2026-11-0{i + 1}T12:00:00+00:00"})
+    # test charts are hidden by design and never show up as "hidden prints"
+    store.add_print({"id": "chart", "status": "completed", "source": "test", "hidden": 1})
+
+    def ids(**params):
+        return {p["id"] for p in client.get("/api/prints", params={"status": "completed", **params}).json()["items"]}
+
+    assert ids() == {"wall0", "wall1", "wall2"}
+    assert client.patch("/api/prints/wall1", json={"hidden": True}).json()["hidden"] is True
+    assert ids() == {"wall0", "wall2"}
+    assert ids(hidden_only=True) == {"wall1"}
+    assert client.get("/api/prints", params={"hidden_only": True}).json()["total"] == 1
+
+    assert client.patch("/api/prints/wall1", json={"hidden": False}).json()["hidden"] is False
+    assert ids() == {"wall0", "wall1", "wall2"}
+    assert ids(hidden_only=True) == set()

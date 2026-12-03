@@ -263,9 +263,12 @@ class Store:
 
     def prints(self, *, limit: int = 60, offset: int = 0, statuses: list[str] | None = None,
                include_hidden: bool = False, include_tests: bool = False, year: int | None = None,
-               paper_id: str | None = None, q: str | None = None) -> tuple[list[dict[str, Any]], int]:
+               paper_id: str | None = None, q: str | None = None,
+               hidden_only: bool = False) -> tuple[list[dict[str, Any]], int]:
         where, params = ["1=1"], []
-        if not include_hidden:
+        if hidden_only:
+            where.append("hidden = 1")
+        elif not include_hidden:
             where.append("hidden = 0")
         if not include_tests:
             where.append("COALESCE(source,'') != 'test'")

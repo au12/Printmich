@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, EyeOff, ExternalLink, Printer, X } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Eye, EyeOff, ExternalLink, Printer, X } from 'lucide-react'
 import { api, immichLink, thumbUrl } from '../lib/api'
-import { useInvalidate, usePresets, usePrints, useStats, useStatus } from '../lib/hooks'
+import { useHiddenCount, useInvalidate, usePresets, usePrints, useStats, useStatus } from '../lib/hooks'
 import type { PrintItem } from '../lib/types'
 import { camera, exposureParts, fmtDate, fmtDateTime, money, photoTitle, place, plural, takenDate } from '../lib/format'
 import { Histogram } from '../components/Histogram'
@@ -85,7 +85,10 @@ function ReprintDialog({ item, onClose }: { item: PrintItem; onClose: () => void
   )
 }
 
-function Viewer({ items, index, onIndex, onClose, onHide }: { items: PrintItem[]; index: number; onIndex: (i: number) => void; onClose: () => void; onHide: (p: PrintItem) => void }) {
+function Viewer({ items, index, onIndex, onClose, onHide, onUnhide }: {
+  items: PrintItem[]; index: number; onIndex: (i: number) => void; onClose: () => void
+  onHide: (p: PrintItem) => void; onUnhide: (p: PrintItem) => void
+}) {
   const p = items[index]
   const [mode, setMode] = useState<'photo' | 'print'>('photo')
   const [reprint, setReprint] = useState(false)
@@ -151,7 +154,9 @@ function Viewer({ items, index, onIndex, onClose, onHide }: { items: PrintItem[]
           <div className="btn-row">
             {p.asset_id && <button className="btn btn-paper btn-sm" onClick={() => setReprint(true)}><Printer /> Print again</button>}
             {p.asset_id && status.data?.immich && <a className="btn btn-sm" href={immichLink(p.asset_id)} target="_blank" rel="noreferrer"><ExternalLink /> Immich</a>}
-            <button className="btn btn-sm btn-icon" title="Hide from the wall" aria-label="Hide from the wall" onClick={() => onHide(p)}><EyeOff /></button>
+            {p.hidden
+              ? <button className="btn btn-sm" onClick={() => onUnhide(p)}><Eye /> Show on wall</button>
+              : <button className="btn btn-sm btn-icon" title="Hide from the wall" aria-label="Hide from the wall" onClick={() => onHide(p)}><EyeOff /></button>}
           </div>
           <hr className="divider" style={{ margin: '2px 0' }} />
           <div className="h3">Print</div>
@@ -197,7 +202,9 @@ export function WallPage() {
   const [params, setParams] = useSearchParams()
   const [year, setYear] = useState<string>('')
   const status = useStatus()
-  const prints = usePrints({ status: 'completed', year: year || undefined })
+  const showHidden = params.get('hidden') === '1'
+  const hiddenCount = useHiddenCount().data ?? 0
+  const prints = usePrints({ status: 'completed', year: year || undefined, hidden_only: showHidden || undefined })
   const invalidate = useInvalidate()
   const toast = useToast()
   const items = useMemo(() => prints.data?.pages.flatMap((p) => p.items) ?? [], [prints.data])
@@ -214,7 +221,7 @@ export function WallPage() {
   }, [prints])
 
   // On phones the intro would squeeze into one of two columns, so it sits above the wall instead.
-  const introInline = cols > 2
+  const introInline = cols > 2 && !showHidden
   const columns = useMemo(() => {
     const out: Tile[][] = Array.from({ length: cols }, () => [])
     const heights = new Array(cols).fill(0)
@@ -243,22 +250,76 @@ export function WallPage() {
     else next.delete('print')
     setParams(next, { replace: !!openId && !!id })
   }
+  const setHiddenView = (on: boolean) => {
+    const next = new URLSearchParams(params)
+    next.delete('print')
+    if (on) next.set('hidden', '1')
+    else next.delete('hidden')
+    setParams(next)
+  }
+
+  const setHidden = async (p: PrintItem, hidden: boolean) => {
+    await api.patch(`/api/prints/${p.id}`, { hidden })
+    invalidate('prints', 'stats')
+  }
+  const hide = async (p: PrintItem) => {
+    try {
+      await setHidden(p, true)
+      open(null)
+      const dismiss = toast.ok(
+        <span>Hidden from the wall. It's under Hidden if you want it back.{' '}
+          <button className="toast-action" onClick={async () => {
+            dismiss()
+            try { await setHidden(p, false); toast.ok('Back on the wall.') } catch (e) { toast.error(e) }
+          }}>Undo</button>
+        </span>, 7000)
+    } catch (e) { toast.error(e) }
+  }
+  const unhide = async (p: PrintItem) => {
+    try {
+      await setHidden(p, false)
+      toast.ok('Back on the wall.')
+      // Step to the next hidden print, or back to the wall once none are left.
+      const rest = items.filter((i) => i.id !== p.id)
+      if (!rest.length) setHiddenView(false)
+      else open(rest[Math.min(openIndex, rest.length - 1)].id)
+    } catch (e) { toast.error(e) }
+  }
+  const title = status.data?.wall_title || 'Printed moments'
+  const shown = prints.data?.pages[0]?.total ?? 0
 
   return (
     <div className="wall" ref={ref}>
       <div className="wall-bar">
-        <span className="small muted" style={{ whiteSpace: 'nowrap', paddingLeft: 4 }}>
-          {prints.data ? plural(prints.data.pages[0]?.total ?? 0, 'print') : ''}{year ? ` from ${year}` : ''}
-        </span>
-        <Select value={year} onChange={setYear} ariaLabel="Year printed"
-          options={[{ value: '', label: 'All years' }, ...years.map((y) => ({ value: y, label: `Printed in ${y}` }))]} />
+        {showHidden ? (
+          <button className="btn btn-sm btn-ghost" onClick={() => setHiddenView(false)}><ArrowLeft /> Back to the wall</button>
+        ) : (
+          <span className="small muted" style={{ whiteSpace: 'nowrap', paddingLeft: 4 }}>
+            {prints.data ? plural(shown, 'print') : ''}{year ? ` from ${year}` : ''}
+          </span>
+        )}
+        <div className="row" style={{ gap: 8 }}>
+          {!showHidden && hiddenCount > 0 && (
+            <button className="btn btn-sm hidden-btn" onClick={() => setHiddenView(true)} title="Prints you've hidden from the wall">
+              <EyeOff /> <span className="hidden-btn-label">Hidden</span> <span className="num faint">{hiddenCount}</span>
+            </button>
+          )}
+          <Select value={year} onChange={setYear} ariaLabel="Year printed"
+            options={[{ value: '', label: 'All years' }, ...years.map((y) => ({ value: y, label: `Printed in ${y}` }))]} />
+        </div>
       </div>
-      {!introInline && !prints.isLoading && <Intro wide title={status.data?.wall_title || 'Printed moments'} />}
+      {showHidden && (
+        <div className="hidden-head">
+          <h1 className="h2">{shown ? `${plural(shown, 'hidden print')}${year ? ` from ${year}` : ''}` : 'Hidden prints'}</h1>
+          <p className="small muted">Hidden prints stay in your history and stats but don't hang on the wall. Open one and choose Show on wall to put it back.</p>
+        </div>
+      )}
+      {!introInline && !showHidden && !prints.isLoading && <Intro wide title={title} />}
       {prints.isLoading ? <Loading label="Hanging prints" /> : (
         <div className="masonry">
           {columns.map((col, ci) => (
             <div className="masonry-col" key={ci}>
-              {col.map((t) => t.kind === 'intro' ? <Intro key="intro" title={status.data?.wall_title || 'Printed moments'} /> : (
+              {col.map((t) => t.kind === 'intro' ? <Intro key="intro" title={title} /> : (
                 <button key={t.item.id} className="tile" onClick={() => open(t.item.id)}
                   style={{ aspectRatio: t.item.thumb_w && t.item.thumb_h ? `${t.item.thumb_w} / ${t.item.thumb_h}` : '4 / 3' }}>
                   {t.item.thumb && <FadeImg src={t.item.thumb} alt={photoTitle(t.item.asset)} loading="lazy" decoding="async" />}
@@ -273,20 +334,15 @@ export function WallPage() {
         </div>
       )}
       {!prints.isLoading && items.length === 0 && (
-        <div className="muted" style={{ padding: '18px 18px 40px' }}>Prints appear here as soon as they come out of the printer.</div>
+        <div className="muted" style={{ padding: '18px 18px 40px' }}>
+          {showHidden ? `Nothing is hidden${year ? ` from ${year}` : ''}.` : 'Prints appear here as soon as they come out of the printer.'}
+        </div>
       )}
       <div ref={sentinel} style={{ height: 1 }} />
       {prints.isFetchingNextPage && <div className="row" style={{ justifyContent: 'center', padding: 20 }}><Spinner /></div>}
       {openIndex >= 0 && (
         <Viewer items={items} index={openIndex} onIndex={(i) => open(items[i].id)} onClose={() => open(null)}
-          onHide={async (p) => {
-            try {
-              await api.patch(`/api/prints/${p.id}`, { hidden: true })
-              toast.ok('Hidden from the wall. It stays in your history.')
-              open(null)
-              invalidate('prints', 'stats')
-            } catch (e) { toast.error(e) }
-          }} />
+          onHide={hide} onUnhide={unhide} />
       )}
     </div>
   )

@@ -6,9 +6,15 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+  # Called by release.yml with the version it just released, to publish the versioned tags.
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.version || 'branch' }}
   cancel-in-progress: true
 
 jobs:
@@ -70,6 +76,8 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
             type=sha,format=short
             type=ref,event=pr
 

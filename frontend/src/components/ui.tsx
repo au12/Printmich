@@ -219,15 +219,19 @@ export function Confirm({ title, body, confirmLabel, danger, onConfirm, onClose 
 
 /* ---------------------------------------------------------------- toasts */
 
-type Toast = { id: number; kind: 'ok' | 'err' | 'info'; text: ReactNode }
-const ToastCtx = createContext<(kind: Toast['kind'], text: ReactNode) => void>(() => {})
+type Toast = { id: number; kind: 'ok' | 'err' | 'info'; text: ReactNode; ms: number }
+type Push = (kind: Toast['kind'], text: ReactNode, ms?: number) => () => void
+const ToastCtx = createContext<Push>(() => () => {})
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<Toast[]>([])
-  const push = useCallback((kind: Toast['kind'], text: ReactNode) => {
+  const push = useCallback<Push>((kind, text, ms) => {
     const id = Date.now() + Math.random()
-    setItems((x) => [...x, { id, kind, text }])
-    setTimeout(() => setItems((x) => x.filter((t) => t.id !== id)), kind === 'err' ? 7000 : 3800)
+    const life = ms ?? (kind === 'err' ? 7000 : 3800)
+    const dismiss = () => setItems((x) => x.filter((t) => t.id !== id))
+    setItems((x) => [...x, { id, kind, text, ms: life }])
+    setTimeout(dismiss, life)
+    return dismiss
   }, [])
   return (
     <ToastCtx.Provider value={push}>
@@ -235,7 +239,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {createPortal(
         <div className="toasts" aria-live="polite">
           {items.map((t) => (
-            <div key={t.id} className={`toast ${t.kind}`} role={t.kind === 'err' ? 'alert' : 'status'} style={{ ['--life' as string]: t.kind === 'err' ? '7s' : '3.8s' } as CSSProperties}>
+            <div key={t.id} className={`toast ${t.kind}`} role={t.kind === 'err' ? 'alert' : 'status'} style={{ ['--life' as string]: `${t.ms}ms` } as CSSProperties}>
               {t.kind === 'ok' ? <CircleCheck /> : t.kind === 'err' ? <CircleAlert /> : <Info />}
               <div>{t.text}</div>
             </div>
@@ -250,7 +254,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 export function useToast() {
   const push = useContext(ToastCtx)
   return {
-    ok: (t: ReactNode) => push('ok', t),
+    ok: (t: ReactNode, ms?: number) => push('ok', t, ms),
     err: (t: ReactNode) => push('err', t instanceof Error ? t.message : t),
     info: (t: ReactNode) => push('info', t),
     error: (e: unknown) => push('err', e instanceof Error ? e.message : String(e)),

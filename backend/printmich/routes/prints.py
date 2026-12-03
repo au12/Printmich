@@ -14,11 +14,12 @@ router = APIRouter(prefix="/api/prints")
 @router.get("")
 async def list_prints(offset: int = 0, limit: int = 60, year: int | None = None, paper: str | None = None,
                       q: str | None = None, status: str | None = None, include_hidden: bool = False,
-                      include_tests: bool = False, app=Depends(get_app)) -> dict[str, Any]:
+                      include_tests: bool = False, hidden_only: bool = False,
+                      app=Depends(get_app)) -> dict[str, Any]:
     statuses = [s for s in (status or "").split(",") if s] or None
     rows, total = app.store.prints(limit=min(limit, 200), offset=offset, statuses=statuses,
                                    include_hidden=include_hidden, include_tests=include_tests, year=year,
-                                   paper_id=paper, q=q)
+                                   paper_id=paper, q=q, hidden_only=hidden_only)
     return {"items": [print_out(app, r) for r in rows], "total": total}
 
 
