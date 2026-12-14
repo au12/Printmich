@@ -528,6 +528,7 @@ export interface AppStatus {
   theme: 'auto' | 'dark' | 'light'
   wall_title: string
   immich_public_url: string
+  memory?: { rss_mb: number | null; allocator: 'jemalloc' | 'system'; render_threads: number | null }
 }
 
 export interface RenderInfo {

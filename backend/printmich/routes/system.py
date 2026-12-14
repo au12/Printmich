@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .. import __version__
+from .. import __version__, memory
 from ..auth import COOKIE, MAX_AGE, hash_password, hash_token
 from ..models import Paper, Preset, Schedule, Settings
 from ..scheduler import describe_timing
@@ -176,6 +176,7 @@ async def status(app=Depends(get_app)) -> dict[str, Any]:
         "onboarded": s.onboarded, "demo": app.cfg.demo, "timezone": app.cfg.timezone, "units": s.units,
         "theme": s.theme, "wall_title": s.wall_title,
         "immich_public_url": s.immich_public_url or s.immich_url,
+        "memory": {"rss_mb": memory.rss_mb(), "allocator": memory.allocator(), "render_threads": memory.vips_threads()},
     }
 
 

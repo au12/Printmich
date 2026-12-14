@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.3.1 (2026-12-13)
+
+Printmich no longer holds on to memory after printing. It used to keep the footprint of its biggest print for good and grow a little with every print after that. Now it settles back to about 130 MB within seconds of a job finishing.
+
+```
+ghcr.io/au12/printmich:1.3.1
+```
+
+Measured with 45–50 MP originals, three rounds of 4×6, Letter and 13×19 prints, then a minute idle:
+
+| | Before | After |
+|---|---|---|
+| Memory at idle afterwards | 589 MB, and climbing every round | 131 MB, flat |
+| Highest point during a 13×19 | 842 MB | 343 MB |
+
+Docker, which is where Unraid gets its figure, reported 80 MB for the container at idle after the same run.
+
+### Fixed
+- **Memory is handed back after each print.** The image now uses the jemalloc allocator, which returns freed memory to the system. The old allocator kept it, gave each render thread its own pool, and grew with every job.
+- **No image cache.** libvips kept up to 100 MB of old pixel buffers that Printmich never reused.
+- **Fewer render threads.** libvips started one thread per CPU core, 32 on a big server, each with its own buffers. It now uses at most 4, which renders one photo just as fast. Set `VIPS_CONCURRENCY` to change it.
+- **Print jobs are encoded a band at a time** instead of through a memory map that kept the whole page resident until the last row was written.
+- **Printer status checks reuse one TLS setup** instead of reloading the system's certificate bundle every few seconds while the UI is open.
+- **Closing a print preview frees its image** in the browser.
+- **The demo's virtual printer** decodes jobs at preview size instead of loading the whole page into memory.
+
+### Added
+- **Memory use is shown at the bottom of Settings**, so you can see what the container is using.
+
 ## 1.3.0 (2026-12-03)
 
 Hidden prints can come back.

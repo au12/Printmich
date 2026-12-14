@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import mmap
+import os
 import random
 import time
 from pathlib import Path
@@ -185,9 +187,18 @@ class VirtualPrinter:
                         job_name: str, document_name: str | None = None) -> IppResponse:
         job_id = self.next_job
         self.next_job += 1
-        data = document if isinstance(document, (bytes, bytearray)) else Path(document).read_bytes()
-        await asyncio.get_running_loop().run_in_executor(None, self._save_output, job_id, bytes(data),
-                                                         document_format, job_name, job_attrs)
+        if isinstance(document, (bytes, bytearray)):
+            data: Any = document
+        else:
+            # Map the file instead of reading it: a 13×19 job at 600 dpi can be hundreds of MB.
+            with open(document, "rb") as fh:
+                data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) if os.path.getsize(document) else b""
+        try:
+            await asyncio.get_running_loop().run_in_executor(None, self._save_output, job_id, data,
+                                                             document_format, job_name, job_attrs)
+        finally:
+            if isinstance(data, mmap.mmap):
+                data.close()
         # ink usage simulation
         for i in range(len(self.levels)):
             self.levels[i] = max(3, self.levels[i] - random.choice((0, 0, 1)))
@@ -196,7 +207,7 @@ class VirtualPrinter:
         return self._resp({"job-id": [job_id], "job-state": [3], "job-state-reasons": ["none"],
                            "job-uri": [f"{self.printer_uri}/jobs/{job_id}"]})
 
-    def _save_output(self, job_id: int, data: bytes, fmt: str, job_name: str, job_attrs: list[Attr]) -> None:
+    def _save_output(self, job_id: int, data: bytes | mmap.mmap, fmt: str, job_name: str, job_attrs: list[Attr]) -> None:
         import pyvips
 
         from . import pwg
@@ -207,14 +218,17 @@ class VirtualPrinter:
                                 "attributes": {a.name: _attr_json(a) for a in job_attrs}}
         try:
             if fmt == "image/pwg-raster":
-                pages = pwg.read_document(data)
+                # Only a 1600 px preview is kept, so decode the first page at reduced resolution.
+                first = pwg.parse_header(bytes(data[4:4 + pwg.HEADER_SIZE]))
+                w, h = first["width"], first["height"]
+                pages = pwg.read_document(data, max_pages=1, step=max(1, max(w, h) // 1600))
                 hdr, arr = pages[0]
                 meta["pwg"] = {k: v for k, v in hdr.items() if k != "magic"}
                 if arr.dtype != "uint8":
                     arr = (arr >> 8).astype("uint8")
                 img = pyvips.Image.new_from_memory(arr.tobytes(), arr.shape[1], arr.shape[0], arr.shape[2], "uchar")
             else:
-                img = pyvips.Image.new_from_buffer(data, "")
+                img = pyvips.Image.new_from_buffer(bytes(data), "")
             img.thumbnail_image(1600).jpegsave(str(stem) + ".jpg", Q=90)
         except Exception as e:  # pragma: no cover - diagnostics only
             meta["error"] = str(e)

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pyvips
 
+from . import memory
 from .captions import render_caption
 from .imaging import icc
 from .imaging.render import Face, RenderError, RenderSpec, load_source, plan_layout, render, thumbnail_jpeg
@@ -112,6 +113,7 @@ class PrintManager:
             finally:
                 self.current = None
                 shutil.rmtree(self.app.cfg.tmp_dir / pid, ignore_errors=True)
+                memory.release()
 
     # ------------------------------------------------------------ helpers
     def _set(self, pid: str, status: str, detail: str = "", **extra: Any) -> None:

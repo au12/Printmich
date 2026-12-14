@@ -3,6 +3,7 @@ printers such as the Canon imagePROGRAF PRO-310 — no CUPS, no vendor driver.""
 from __future__ import annotations
 
 import asyncio
+import functools
 import itertools
 import logging
 import os
@@ -82,8 +83,11 @@ def http_url_for(ipp_uri: str) -> str:
     return f"{scheme}://{host}:{port}{parts.path or '/ipp/print'}"
 
 
+@functools.cache
 def _ssl_context() -> ssl.SSLContext:
     # Printers ship self-signed certificates; IPPS is used for privacy on the LAN only.
+    # Built once: every status poll makes a new client, and loading the system CA bundle
+    # each time (what httpx does for verify=True) churns memory for nothing.
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
@@ -102,8 +106,7 @@ class IppClient:
     def _client(self, long: bool = False) -> httpx.AsyncClient:
         t = httpx.Timeout(connect=10.0, read=900.0 if long else self.timeout,
                           write=900.0 if long else self.timeout, pool=10.0)
-        verify: Any = _ssl_context() if self.http_url.startswith("https") else True
-        return httpx.AsyncClient(timeout=t, verify=verify, follow_redirects=False,
+        return httpx.AsyncClient(timeout=t, verify=_ssl_context(), follow_redirects=False,
                                  headers={"User-Agent": "Printmich/1.0 IPP/2.0"})
 
     def _operation_attrs(self, extra: list[Attr] | None = None) -> list[Attr]:

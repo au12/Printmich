@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from croniter import croniter
 
+from . import memory
 from .immich import ImmichError
 from .models import Schedule, new_id
 from .picker import NoCandidates
@@ -101,6 +102,8 @@ class Scheduler:
                 await self.tick()
             except Exception:
                 log.exception("scheduler tick failed")
+            # Previews and thumbnails between prints free memory too; hand it back now and then.
+            memory.release()
             await asyncio.sleep(20)
 
     def reschedule(self, s: Schedule) -> Schedule:

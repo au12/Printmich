@@ -235,27 +235,40 @@ def _unpack_line(data: memoryview, pos: int, width: int, bpp: int) -> tuple[byte
     return bytes(line[:need]), pos
 
 
-def read_document(data: bytes) -> list[tuple[dict, np.ndarray]]:
-    """Decode a PWG raster stream into a list of (header dict, pixel array)."""
-    if data[:4] != SYNC:
-        raise ValueError("not a PWG raster stream")
+def read_document(data: bytes | memoryview, *, max_pages: int | None = None,
+                  step: int = 1) -> list[tuple[dict, np.ndarray]]:
+    """Decode a PWG raster stream into a list of (header dict, pixel array).
+
+    ``step`` keeps every step-th row and column, so a quick look at a 600 dpi poster
+    doesn't need the whole page in memory; ``max_pages`` stops early."""
     mv = memoryview(data)
+    if bytes(mv[:4]) != SYNC:
+        raise ValueError("not a PWG raster stream")
     pos = 4
     pages = []
-    while pos + HEADER_SIZE <= len(data):
+    while pos + HEADER_SIZE <= len(mv) and (max_pages is None or len(pages) < max_pages):
         hdr = parse_header(bytes(mv[pos:pos + HEADER_SIZE]))
         pos += HEADER_SIZE
         w, h = hdr["width"], hdr["height"]
         bpp = hdr["bits_per_pixel"] // 8
         rows: list[bytes] = []
-        while len(rows) < h:
+        y = 0
+        while y < h:
             repeat = mv[pos] + 1
             pos += 1
             line, pos = _unpack_line(mv, pos, w, bpp)
-            rows.extend([line] * repeat)
-        arr = np.frombuffer(b"".join(rows[:h]), dtype=np.uint8)
+            if step > 1:
+                kept = sum(1 for r in range(y, min(h, y + repeat)) if r % step == 0)
+                if kept:
+                    px = np.frombuffer(line, dtype=np.uint8).reshape(w, bpp)[::step]
+                    rows.extend([px.tobytes()] * kept)
+            else:
+                rows.extend([line] * min(repeat, h - y))
+            y += repeat
+        out_w = len(range(0, w, step))
+        arr = np.frombuffer(b"".join(rows), dtype=np.uint8)
         if hdr["bits_per_color"] == 16:
             arr = arr.view(">u2").astype(np.uint16)
-        arr = arr.reshape(h, w, hdr["num_colors"])
+        arr = arr.reshape(len(rows), out_w, hdr["num_colors"])
         pages.append((hdr, arr))
     return pages

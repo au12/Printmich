@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, CircleHelp, KeyRound, Send, Upload, X } from 'lucide-react'
 import { api } from '../lib/api'
-import { useInvalidate, useSettings } from '../lib/hooks'
+import { useInvalidate, useSettings, useStatus } from '../lib/hooks'
 import type { ImmichCheck, Settings } from '../lib/types'
 import { Field, Loading, Notice, NumberInput, Segmented, Spinner, Toggle, useToast } from '../components/ui'
 
@@ -135,6 +135,8 @@ function SecuritySection({ s }: { s: Settings }) {
 
 export function SettingsPage() {
   const settings = useSettings()
+  const status = useStatus()
+  const mem = status.data?.memory
   const invalidate = useInvalidate()
   const toast = useToast()
   const s = settings.data
@@ -218,7 +220,14 @@ export function SettingsPage() {
           </div>
         </section>
 
-        <div className="small faint">Printmich is open source. <a href="https://github.com/au12/Printmich" target="_blank" rel="noreferrer">github.com/au12/Printmich</a></div>
+        <div className="small faint">
+          Printmich is open source. <a href="https://github.com/au12/Printmich" target="_blank" rel="noreferrer">github.com/au12/Printmich</a>
+          {mem?.rss_mb != null && (
+            <span style={{ display: 'block', marginTop: 4 }}>
+              Using {Math.round(mem.rss_mb)} MB of memory{mem.allocator === 'jemalloc' ? '' : ' (system allocator)'}{mem.render_threads ? `, rendering with ${mem.render_threads} threads` : ''}.
+            </span>
+          )}
+        </div>
       </div>
     </div>
   )

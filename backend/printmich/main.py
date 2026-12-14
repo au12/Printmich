@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from . import __version__
+from . import __version__, memory
 from .auth import COOKIE
 from .config import AppConfig, load_config
 from .imaging.render import RenderError
@@ -31,6 +31,8 @@ def create_app(cfg: AppConfig | None = None) -> FastAPI:
     # libvips narrates every operation at INFO; keep it to warnings unless debugging.
     for noisy in ("pyvips", "httpx", "httpx2", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.DEBUG if cfg.log_level.lower() == "debug" else logging.WARNING)
+
+    memory.configure()
 
     @asynccontextmanager
     async def lifespan(fa: FastAPI) -> AsyncIterator[None]:

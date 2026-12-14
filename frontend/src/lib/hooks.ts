@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, postImage } from './api'
 import type {
   Album, AppStatus, AssetSummary, Dashboard, EventItem, InkState, Paper, Person, Preset, PrinterInfo, PrintItem,
@@ -73,6 +73,11 @@ export function useRenderPreview(body: Record<string, unknown> | null, deps: unk
     url: null, info: null, loading: false, error: null,
   })
   const key = JSON.stringify(body)
+  // Each preview is a blob URL; release the last one when the editor closes, or every
+  // opened print dialog would keep its preview image alive for the life of the tab.
+  const current = useRef<string | null>(null)
+  useEffect(() => { current.current = state.url }, [state.url])
+  useEffect(() => () => { if (current.current) URL.revokeObjectURL(current.current) }, [])
   useEffect(() => {
     if (!body) return
     const ctrl = new AbortController()

@@ -382,6 +382,30 @@ def _preview_from(layout_img: pyvips.Image, spec: RenderSpec, max_px: int) -> py
     return prev
 
 
+class _RawRows:
+    """Rows of a raw pixel file, read a band at a time.
+
+    Stands in for an (height, width, bands) array in ``pwg.write_page``. A memory map would
+    work too, but every page it touches stays in the process's resident memory until the
+    file is closed: a whole 13×19 page, hundreds of MB, by the time the last row is encoded."""
+
+    def __init__(self, path: Path, dtype: Any, shape: tuple[int, int, int]):
+        self.shape = shape
+        self.dtype = np.dtype(dtype)
+        self._row_bytes = shape[1] * shape[2] * self.dtype.itemsize
+        self._fh = open(path, "rb")  # noqa: SIM115 - closed by close()
+
+    def __getitem__(self, rows: slice) -> np.ndarray:
+        start, stop, _ = rows.indices(self.shape[0])
+        self._fh.seek(start * self._row_bytes)
+        n = max(0, stop - start)
+        data = np.fromfile(self._fh, dtype=self.dtype, count=n * self.shape[1] * self.shape[2])
+        return data.reshape(n, self.shape[1], self.shape[2])
+
+    def close(self) -> None:
+        self._fh.close()
+
+
 def render(src: Path | str | bytes | pyvips.Image, spec: RenderSpec, out_dir: Path, stem: str,
            preview_px: int = 1600) -> RenderResult:
     t0 = time.perf_counter()
@@ -412,7 +436,7 @@ def render(src: Path | str | bytes | pyvips.Image, spec: RenderSpec, out_dir: Pa
             raw_path = out_dir / f"{stem}.raw"
             final.rawsave(str(raw_path))
             dtype = np.uint8 if final.format == "uchar" else np.uint16
-            arr = np.memmap(raw_path, dtype=dtype, mode="r", shape=(final.height, final.width, final.bands))
+            arr = _RawRows(raw_path, dtype, (final.height, final.width, final.bands))
             cs = {"srgb": pwg.CSPACE_SRGB, "adobe-rgb": pwg.CSPACE_ADOBERGB, "sgray": pwg.CSPACE_SGRAY}
             space = spec.out_space if spec.management != "custom-icc" else "srgb"
             page = pwg.PwgPage(
@@ -427,7 +451,7 @@ def render(src: Path | str | bytes | pyvips.Image, spec: RenderSpec, out_dir: Pa
                 fh.write(pwg.SYNC)
                 for _ in range(max(1, spec.pages)):
                     pwg.write_page(fh, page, arr)
-            del arr
+            arr.close()
             raw_path.unlink(missing_ok=True)
             res.mime = "image/pwg-raster"
         elif spec.output == "jpeg":

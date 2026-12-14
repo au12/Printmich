@@ -181,6 +181,7 @@ The included **Photo of the Day** schedule is off until you turn it on. Choose:
 | `UMASK` | `002` | File mode mask for files in `/config` |
 | `PRINTMICH_PORT` | `8080` | Port inside the container |
 | `PRINTMICH_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
+| `VIPS_CONCURRENCY` | up to `4` | Threads used to render a print. More rarely helps and uses more memory |
 
 Everything else lives in the web UI and is stored in `/config/printmich.db`. **Settings → Backup** exports and imports settings, presets, papers and schedules as JSON (passwords and keys are left out).
 
